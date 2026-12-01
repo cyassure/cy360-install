@@ -1,4 +1,4 @@
-# CyAssure 360 — deployment bundle (v0.108.1-dev.7.gb282d18)
+# CyAssure 360 — deployment bundle (v0.109.1-dev.65.gf6dcf65)
 # You need only this file + .env. There is no source code, Dockerfile, or
 # build context anywhere in this bundle.
 #
@@ -82,7 +82,7 @@ services:
 
   backend:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.108.1-dev.7.gb282d18}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.109.1-dev.65.gf6dcf65}
     # Workers recycled every ~1,000 requests, except the scheduler's
     # (core/gunicorn_conf.py). Tune with BACKEND_GUNICORN_ARGS in .env.
     command: ["gunicorn", "-c", "python:core.gunicorn_conf", "--bind", "0.0.0.0:5252", "app:app"]
@@ -199,9 +199,15 @@ services:
   # back to backend if this service isn't running.
   agent-api:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.108.1-dev.7.gb282d18}
-    command: ["gunicorn", "--bind", "0.0.0.0:5252", "app:app"]
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.109.1-dev.65.gf6dcf65}
+    command: ["gunicorn", "-c", "python:core.gunicorn_conf", "--bind", "0.0.0.0:5252", "app:app"]
     restart: unless-stopped
+    # A ceiling for the whole service, so one bad release can't starve the
+    # host (2026-12-01: workers at 1.25 GB each took 7.5 GB of CY360-DEV's
+    # 15 GB). Normal use is ~1 GB for 6 workers. If it is ever hit, the
+    # kernel stops a worker here, gunicorn starts a new one, and nginx
+    # sends agent routes to backend meanwhile.
+    mem_limit: ${AGENT_API_MEM_LIMIT:-3g}
     environment:
       CYASSURE_DB_URL: postgresql://cyassure_app:${CYASSURE_APP_DB_PASSWORD:?set CYASSURE_APP_DB_PASSWORD in .env}@db:5432/correlation
       CYASSURE_APP_DB_PASSWORD: ${CYASSURE_APP_DB_PASSWORD:?set CYASSURE_APP_DB_PASSWORD in .env}
@@ -220,6 +226,10 @@ services:
       SCHEDULER_ENABLED: "false"
       CY360_SKIP_MIGRATE: "1"
       MALLOC_ARENA_MAX: "2"
+      # core/gunicorn_conf.py: no AI model preload here (agent routes never
+      # use them); a worker above this many MB is replaced after its request.
+      CY360_PRELOAD_AI_MODELS: "false"
+      BACKEND_WORKER_MAX_RSS_MB: ${AGENT_API_WORKER_MAX_RSS_MB:-800}
       GUNICORN_CMD_ARGS: ${AGENT_API_GUNICORN_ARGS:---workers 6 --timeout 60 --max-requests 2000 --max-requests-jitter 400}
     env_file:
       - path: ./.env
@@ -244,7 +254,7 @@ services:
 
   cysiemstack-engine:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-engine:${CYASSURE_VERSION:-0.108.1-dev.7.gb282d18}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-engine:${CYASSURE_VERSION:-0.109.1-dev.65.gf6dcf65}
     restart: unless-stopped
     environment:
       # cyassure_app, not corruser — see the backend service's identical
@@ -281,7 +291,7 @@ services:
   # keep grouping safe across processes. ENGINE_INGEST_WORKERS in .env, 0 = off.
   engine-ingest:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-engine:${CYASSURE_VERSION:-0.108.1-dev.7.gb282d18}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-engine:${CYASSURE_VERSION:-0.109.1-dev.65.gf6dcf65}
     command: ["python", "-m", "engine_ingest"]
     restart: unless-stopped
     deploy:
@@ -312,7 +322,7 @@ services:
 
   frontend:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-frontend:${CYASSURE_VERSION:-0.108.1-dev.7.gb282d18}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-frontend:${CYASSURE_VERSION:-0.109.1-dev.65.gf6dcf65}
     restart: unless-stopped
     ports:
       # SECURITY (VAPT H-1): cyassure-setup.sh writes APP_BIND_ADDR=127.0.0.1
@@ -413,7 +423,7 @@ services:
   # the normal import system regardless of the exact site-packages path.
   ingest-worker:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.108.1-dev.7.gb282d18}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.109.1-dev.65.gf6dcf65}
     command: ["python", "-m", "cysiemstack.ingest_worker"]
     restart: unless-stopped
     environment:
@@ -445,7 +455,7 @@ services:
   # if you don't use the gateway. Missing from this bundle until 2026-11-13.
   gateway-mitm-relay:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.108.1-dev.7.gb282d18}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.109.1-dev.65.gf6dcf65}
     profiles: ["aigateway"]
     command: ["python", "-m", "cy_gateway_proxy.run_mitm_relay"]
     restart: unless-stopped
@@ -469,7 +479,7 @@ services:
 
   gateway-sni-relay:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.108.1-dev.7.gb282d18}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.109.1-dev.65.gf6dcf65}
     profiles: ["aigateway"]
     command: ["python", "-m", "cy_gateway_proxy.run_sni_relay"]
     restart: unless-stopped
@@ -501,7 +511,7 @@ services:
   # "maildlp" to COMPOSE_PROFILES. Missing from this bundle until 2026-11-13.
   mail-dlp-relay:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.108.1-dev.7.gb282d18}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.109.1-dev.65.gf6dcf65}
     profiles: ["maildlp"]
     command: ["python", "-m", "dlp_mail.run_relay"]
     restart: unless-stopped
@@ -540,7 +550,7 @@ services:
   # UI screens generate as a fallback either way.
   updater:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-updater:${CYASSURE_VERSION:-0.108.1-dev.7.gb282d18}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-updater:${CYASSURE_VERSION:-0.109.1-dev.65.gf6dcf65}
     profiles: ["selfupdate"]
     restart: unless-stopped
     privileged: true
