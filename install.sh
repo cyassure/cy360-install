@@ -1,6 +1,6 @@
 #!/bin/bash
 # ═══════════════════════════════════════════════════════════════════════════════
-# CyAssure 360 -- Setup & Update Wizard v0.109.0 -- 2026-11-24 18:39 UTC
+# CyAssure 360 -- Setup & Update Wizard v0.110.0 -- 2026-12-02 16:28 UTC
 #
 # ONE script now does the whole job — this used to be a two-script install
 # (scripts/install.sh for the Docker app bring-up, this file for everything
@@ -372,7 +372,7 @@ ask_yn() {
 
 # Published version of this script — updated automatically by git-push.sh on each release.
 # Used by --update mode to skip re-installation when the server is already on the latest version.
-_SCRIPT_VERSION="v0.109.0"
+_SCRIPT_VERSION="v0.110.0"
 
 # Mask GIT auth tokens in URLs before printing to output
 _mask_url() { echo "$1" | sed 's|pkg\.github\.com/.*/|pkg.github.com/[TOKEN]/|g'; }
@@ -797,7 +797,8 @@ if [[ "$MODE" == "full" ]]; then
         }
         _set_env_value CYASSURE_HOSTNAME "$(hostname | tr -cd 'A-Za-z0-9._-')"
         [[ -n "${REGISTRATION_ID:-}" ]] && _set_env_value CYASSURE_REGISTRATION_ID "$REGISTRATION_ID"
-        chmod o+w .env
+        # uid/gid 999 = the containers' cyassure user; never world-readable (secrets)
+        chown root:999 .env && chmod 660 .env
 
         configure_image_registry
 
@@ -1805,6 +1806,12 @@ else
     # fixed in >7.15.4) plus 18 dependency CVEs. Raise deliberately: check the
     # release notes, update tag + digest together.
     _OAUTH2_PROXY_IMAGE="quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"
+    # oauth2-proxy gives up on an upstream request after 30 s by default and
+    # answers 502 — a deep threat hunt, "Run Hunt Now" (waits up to 45 s) or
+    # a forensic investigation ran on but showed "failed (502)" (2026-11-28).
+    # 120 s matches the backend's gunicorn --timeout, so the backend is what
+    # bounds a request, not the sign-in proxy.
+    _OAUTH2_PROXY_UPSTREAM_TIMEOUT="120s"
 
     if docker ps -q --filter "name=cy-proxy" 2>/dev/null | grep -q .; then
         info "cy-proxy container already running — checking config..."
@@ -1821,6 +1828,9 @@ else
               print(hashlib.sha256((e.get('OAUTH2_PROXY_CLIENT_SECRET','')+'|'+e.get('OAUTH2_PROXY_COOKIE_SECRET','')).encode()).hexdigest())" 2>/dev/null || true)
         _wanted_secrets=$(printf '%s|%s' "$OAUTH2PROXY_SECRET" "$OAUTH2PROXY_COOKIE_SECRET" | sha256sum | cut -d' ' -f1)
         _running_image=$(docker inspect cy-proxy --format '{{.Config.Image}}' 2>/dev/null || true)
+        _running_timeout=$(docker inspect cy-proxy 2>/dev/null \
+            | python3 -c "import sys,json; e=json.load(sys.stdin)[0]['Config']['Env']; \
+              print(next((x.split('=',1)[1] for x in e if x.startswith('OAUTH2_PROXY_UPSTREAM_TIMEOUT=')),''))" 2>/dev/null || true)
         if [[ "$_running_domain" != ".${BASE_DOMAIN}" ]]; then
             info "cy-proxy domain changed — recreating container"
             docker rm -f cy-proxy 2>/dev/null || true
@@ -1829,6 +1839,9 @@ else
             docker rm -f cy-proxy 2>/dev/null || true
         elif [[ "$_running_secrets" != "$_wanted_secrets" ]]; then
             info "cy-proxy secrets differ from .env — recreating container"
+            docker rm -f cy-proxy 2>/dev/null || true
+        elif [[ "$_running_timeout" != "$_OAUTH2_PROXY_UPSTREAM_TIMEOUT" ]]; then
+            info "cy-proxy upstream timeout is ${_running_timeout:-30s (default)}, wanted ${_OAUTH2_PROXY_UPSTREAM_TIMEOUT} — recreating container"
             docker rm -f cy-proxy 2>/dev/null || true
         else
             info "cy-proxy already configured for .${BASE_DOMAIN} — no restart needed"
@@ -1868,6 +1881,7 @@ else
             -e OAUTH2_PROXY_COOKIE_SAMESITE=lax \
             -e OAUTH2_PROXY_SESSION_STORE_TYPE=cookie \
             -e OAUTH2_PROXY_UPSTREAMS="http://127.0.0.1:${APP_PORT}" \
+            -e OAUTH2_PROXY_UPSTREAM_TIMEOUT="${_OAUTH2_PROXY_UPSTREAM_TIMEOUT}" \
             "$_OAUTH2_PROXY_IMAGE" \
         && success "cy-proxy (oauth2-proxy) started on 127.0.0.1:4180" \
         || { warn "oauth2-proxy container failed to start — check: docker logs cy-proxy"; \
@@ -2279,6 +2293,31 @@ server {
     # (Authorization: Bearer cyik_…), checked app-side on every request —
     # never a browser session. Only /api/integrations/v1/ is exempt.
     location ^~ /api/integrations/v1/ {
+        proxy_pass         http://127.0.0.1:${APP_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header   Host              \$host;
+        proxy_set_header   Authorization     \$http_authorization;
+        proxy_set_header   X-Real-IP         \$remote_addr;
+        proxy_set_header   X-Forwarded-For   \$proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto https;
+    }
+    # AI-OTLP-BYPASS (2026-11-28) — OpenTelemetry traces from instrumented AI
+    # agents (cy360-ai-security agent_traces): the exporter sends an AI Gateway
+    # key (Bearer cymk_…), checked app-side, never a browser session.
+    location ^~ /api/ai-security/otlp/ {
+        proxy_pass         http://127.0.0.1:${APP_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header   Host              \$host;
+        proxy_set_header   Authorization     \$http_authorization;
+        proxy_set_header   X-Real-IP         \$remote_addr;
+        proxy_set_header   X-Forwarded-For   \$proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto https;
+        client_max_body_size 8m;
+    }
+    # AI-MCP-PROXY-BYPASS (2026-11-28) — customers' AI agents call MCP tools
+    # through Cy360 (cy360-ai-security mcp_proxy_routes) with an AI Gateway
+    # key, checked app-side, never a browser session.
+    location ^~ /api/ai-security/mcp-proxy/ {
         proxy_pass         http://127.0.0.1:${APP_PORT};
         proxy_http_version 1.1;
         proxy_set_header   Host              \$host;
@@ -2823,6 +2862,8 @@ POLICY_ACK_BYPASS_NGINX_PY
         # + anchor pattern, mirrored in updater/server.py's
         # _wire_iap_gateway_vhost().
         if ! grep -q "INTEGRATIONS-API-BYPASS" "$_iap_vhost_real" 2>/dev/null || \
+           ! grep -q "AI-OTLP-BYPASS" "$_iap_vhost_real" 2>/dev/null || \
+           ! grep -q "AI-MCP-PROXY-BYPASS" "$_iap_vhost_real" 2>/dev/null || \
            ! grep -q "CY360-MCP-CLIENT-IP" "$_iap_vhost_real" 2>/dev/null; then
             python3 - "$_iap_vhost_real" << INTEGRATIONS_BYPASS_NGINX_PY
 import sys
@@ -2834,6 +2875,33 @@ block = (
     "    # INTEGRATIONS-API-BYPASS — the integration REST API (integration key\n"
     "    # checked app-side on every request, never a browser session).\n"
     "    location ^~ /api/integrations/v1/ {\n"
+    "        proxy_pass         http://127.0.0.1:${APP_PORT};\n"
+    "        proxy_http_version 1.1;\n"
+    "        proxy_set_header   Host              \$host;\n"
+    "        proxy_set_header   Authorization     \$http_authorization;\n"
+    "        proxy_set_header   X-Real-IP         \$remote_addr;\n"
+    "        proxy_set_header   X-Forwarded-For   \$proxy_add_x_forwarded_for;\n"
+    "        proxy_set_header   X-Forwarded-Proto https;\n"
+    "    }\n"
+)
+otlp = (
+    "    # AI-OTLP-BYPASS — OpenTelemetry traces from instrumented AI agents\n"
+    "    # (AI Gateway key checked app-side, never a browser session).\n"
+    "    location ^~ /api/ai-security/otlp/ {\n"
+    "        proxy_pass         http://127.0.0.1:${APP_PORT};\n"
+    "        proxy_http_version 1.1;\n"
+    "        proxy_set_header   Host              \$host;\n"
+    "        proxy_set_header   Authorization     \$http_authorization;\n"
+    "        proxy_set_header   X-Real-IP         \$remote_addr;\n"
+    "        proxy_set_header   X-Forwarded-For   \$proxy_add_x_forwarded_for;\n"
+    "        proxy_set_header   X-Forwarded-Proto https;\n"
+    "        client_max_body_size 8m;\n"
+    "    }\n"
+)
+mcpproxy = (
+    "    # AI-MCP-PROXY-BYPASS — customers' AI agents call MCP tools through\n"
+    "    # Cy360 (AI Gateway key checked app-side, never a browser session).\n"
+    "    location ^~ /api/ai-security/mcp-proxy/ {\n"
     "        proxy_pass         http://127.0.0.1:${APP_PORT};\n"
     "        proxy_http_version 1.1;\n"
     "        proxy_set_header   Host              \$host;\n"
@@ -2859,6 +2927,22 @@ if "INTEGRATIONS-API-BYPASS" not in text:
         print("nginx: INTEGRATIONS-API-BYPASS location block injected")
     else:
         print("nginx: 'location /api/ {' anchor not found — INTEGRATIONS-API-BYPASS block NOT injected, check this vhost manually")
+if "AI-OTLP-BYPASS" not in text:
+    if anchor in text:
+        idx = text.find(anchor)
+        text = text[:idx] + otlp + text[idx:]
+        changed = True
+        print("nginx: AI-OTLP-BYPASS location block injected")
+    else:
+        print("nginx: 'location /api/ {' anchor not found — AI-OTLP-BYPASS block NOT injected, check this vhost manually")
+if "AI-MCP-PROXY-BYPASS" not in text:
+    if anchor in text:
+        idx = text.find(anchor)
+        text = text[:idx] + mcpproxy + text[idx:]
+        changed = True
+        print("nginx: AI-MCP-PROXY-BYPASS location block injected")
+    else:
+        print("nginx: 'location /api/ {' anchor not found — AI-MCP-PROXY-BYPASS block NOT injected, check this vhost manually")
 mcp_anchor = "    location /mcp/ {\n"
 if "CY360-MCP-CLIENT-IP" not in text:
     if mcp_anchor in text:
