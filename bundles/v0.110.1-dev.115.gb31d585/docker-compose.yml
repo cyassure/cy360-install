@@ -1,4 +1,4 @@
-# CyAssure 360 — deployment bundle (v0.109.1-dev.89.g735283c)
+# CyAssure 360 — deployment bundle (v0.110.1-dev.115.gb31d585)
 # You need only this file + .env. There is no source code, Dockerfile, or
 # build context anywhere in this bundle.
 #
@@ -82,7 +82,7 @@ services:
 
   backend:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.109.1-dev.89.g735283c}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.110.1-dev.115.gb31d585}
     # Workers recycled every ~1,000 requests, except the scheduler's
     # (core/gunicorn_conf.py). Tune with BACKEND_GUNICORN_ARGS in .env.
     command: ["gunicorn", "-c", "python:core.gunicorn_conf", "--bind", "0.0.0.0:5252", "app:app"]
@@ -199,7 +199,7 @@ services:
   # back to backend if this service isn't running.
   agent-api:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.109.1-dev.89.g735283c}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.110.1-dev.115.gb31d585}
     command: ["gunicorn", "-c", "python:core.gunicorn_conf", "--bind", "0.0.0.0:5252", "app:app"]
     restart: unless-stopped
     # A ceiling for the whole service, so one bad release can't starve the
@@ -254,7 +254,7 @@ services:
 
   cysiemstack-engine:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-engine:${CYASSURE_VERSION:-0.109.1-dev.89.g735283c}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-engine:${CYASSURE_VERSION:-0.110.1-dev.115.gb31d585}
     restart: unless-stopped
     environment:
       # cyassure_app, not corruser — see the backend service's identical
@@ -291,7 +291,7 @@ services:
   # keep grouping safe across processes. ENGINE_INGEST_WORKERS in .env, 0 = off.
   engine-ingest:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-engine:${CYASSURE_VERSION:-0.109.1-dev.89.g735283c}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-engine:${CYASSURE_VERSION:-0.110.1-dev.115.gb31d585}
     command: ["python", "-m", "engine_ingest"]
     restart: unless-stopped
     deploy:
@@ -333,7 +333,7 @@ services:
   # Providers -> Local LLM, which is the customer's own chat model server.
   localai:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-localai:${CYASSURE_VERSION:-0.109.1-dev.89.g735283c}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-localai:${CYASSURE_VERSION:-0.110.1-dev.115.gb31d585}
     restart: unless-stopped
     mem_limit: ${LOCALAI_MEM_LIMIT:-2g}
     cpus: ${LOCALAI_CPUS:-2}
@@ -350,7 +350,7 @@ services:
 
   frontend:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-frontend:${CYASSURE_VERSION:-0.109.1-dev.89.g735283c}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-frontend:${CYASSURE_VERSION:-0.110.1-dev.115.gb31d585}
     restart: unless-stopped
     ports:
       # SECURITY (VAPT H-1): cyassure-setup.sh writes APP_BIND_ADDR=127.0.0.1
@@ -424,6 +424,15 @@ services:
         hard: 262144
     volumes:
       - cy360_clickhouse_data:/var/lib/clickhouse
+    # ClickHouse's own diagnostic tables (system.text_log, trace_log,
+    # query_log, ...) and server log, capped (2026-12-01). With the image's
+    # defaults most of those tables never expire: on CY360-DEV they held
+    # 7 GB, as much as half the lake. Kept 7 days; text_log and the server
+    # log from warning up. A table whose TTL changes is renamed to
+    # system.<name>_0 by ClickHouse on the first start; drop those once.
+    configs:
+      - source: clickhouse_system_logs
+        target: /etc/clickhouse-server/config.d/cy360-system-logs.xml
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8123/ping"]
       interval: 15s
@@ -451,10 +460,17 @@ services:
   # the normal import system regardless of the exact site-packages path.
   ingest-worker:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.109.1-dev.89.g735283c}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.110.1-dev.115.gb31d585}
     command: ["python", "-m", "cysiemstack.ingest_worker"]
     restart: unless-stopped
     environment:
+      # Redpanda only buffers raw.* events until this worker has written
+      # them to ClickHouse. At start the worker sets the broker's default
+      # retention (Admin API): hours = how long ClickHouse can be down
+      # without losing events, bytes = per-partition disk cap. 0 hours =
+      # leave the broker alone, 0 bytes = no size cap.
+      CYDATALAKE_BROKER_RETENTION_HOURS: ${CYDATALAKE_BROKER_RETENTION_HOURS:-72}
+      CYDATALAKE_BROKER_RETENTION_BYTES: ${CYDATALAKE_BROKER_RETENTION_BYTES:-5368709120}
       MALLOC_ARENA_MAX: "2"
       SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
       CYDATALAKE_BROKER_URL: redpanda:9092
@@ -483,7 +499,7 @@ services:
   # if you don't use the gateway. Missing from this bundle until 2026-11-13.
   gateway-mitm-relay:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.109.1-dev.89.g735283c}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.110.1-dev.115.gb31d585}
     profiles: ["aigateway"]
     command: ["python", "-m", "cy_gateway_proxy.run_mitm_relay"]
     restart: unless-stopped
@@ -507,7 +523,7 @@ services:
 
   gateway-sni-relay:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.109.1-dev.89.g735283c}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.110.1-dev.115.gb31d585}
     profiles: ["aigateway"]
     command: ["python", "-m", "cy_gateway_proxy.run_sni_relay"]
     restart: unless-stopped
@@ -539,7 +555,7 @@ services:
   # "maildlp" to COMPOSE_PROFILES. Missing from this bundle until 2026-11-13.
   mail-dlp-relay:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.109.1-dev.89.g735283c}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.110.1-dev.115.gb31d585}
     profiles: ["maildlp"]
     command: ["python", "-m", "dlp_mail.run_relay"]
     restart: unless-stopped
@@ -578,7 +594,7 @@ services:
   # UI screens generate as a fallback either way.
   updater:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-updater:${CYASSURE_VERSION:-0.109.1-dev.89.g735283c}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-updater:${CYASSURE_VERSION:-0.110.1-dev.115.gb31d585}
     profiles: ["selfupdate"]
     restart: unless-stopped
     privileged: true
@@ -600,6 +616,25 @@ services:
       # /opt/cyassure/modules/<id>/, which only this container can do (it's
       # the only one with docker.sock).
       - /opt/cyassure:/opt/cyassure
+
+# Inline config files (Compose >= 2.23). Mounted read-only.
+configs:
+  clickhouse_system_logs:
+    content: |
+        <clickhouse>
+          <logger><level>warning</level><size>100M</size><count>3</count></logger>
+          <query_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_log>
+          <part_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></part_log>
+          <trace_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></trace_log>
+          <text_log><level>warning</level><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></text_log>
+          <metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></metric_log>
+          <asynchronous_metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></asynchronous_metric_log>
+          <processors_profile_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></processors_profile_log>
+          <asynchronous_insert_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></asynchronous_insert_log>
+          <query_metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_metric_log>
+          <error_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></error_log>
+          <background_schedule_pool_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></background_schedule_pool_log>
+        </clickhouse>
 
 volumes:
   cy360_db_data:
