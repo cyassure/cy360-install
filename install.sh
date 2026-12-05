@@ -1,6 +1,6 @@
 #!/bin/bash
 # ═══════════════════════════════════════════════════════════════════════════════
-# CyAssure 360 -- Setup & Update Wizard v0.110.0 -- 2026-12-02 16:28 UTC
+# CyAssure 360 -- Setup & Update Wizard v0.111.0 -- 2026-12-05 14:28 UTC
 #
 # ONE script now does the whole job — this used to be a two-script install
 # (scripts/install.sh for the Docker app bring-up, this file for everything
@@ -372,7 +372,7 @@ ask_yn() {
 
 # Published version of this script — updated automatically by git-push.sh on each release.
 # Used by --update mode to skip re-installation when the server is already on the latest version.
-_SCRIPT_VERSION="v0.110.0"
+_SCRIPT_VERSION="v0.111.0"
 
 # Mask GIT auth tokens in URLs before printing to output
 _mask_url() { echo "$1" | sed 's|pkg\.github\.com/.*/|pkg.github.com/[TOKEN]/|g'; }
@@ -1754,7 +1754,20 @@ APP_PORT="${APP_PORT:-8080}"
 if [[ -f "./.env" ]]; then
     sed -i '/^APP_BIND_ADDR=/d' ./.env 2>/dev/null || true
     echo "APP_BIND_ADDR=127.0.0.1" >> ./.env
-    info "Frontend publish pinned to 127.0.0.1 (IAP active) — origin-IP access to :${APP_PORT} is blocked"
+    # The app was already brought up with the 0.0.0.0 default, so the pin only
+    # takes effect once the frontend container is recreated — until 2026-12-02
+    # nothing did that, and a fresh IAP install answered on :${APP_PORT} from
+    # the internet (T11 lab, v0.110.0). `up -d` recreates it only if its
+    # published address actually changed.
+    if docker compose ps --format '{{.Service}}' 2>/dev/null | grep -qx frontend; then
+        if docker compose up -d frontend >/dev/null 2>&1; then
+            info "Frontend publish pinned to 127.0.0.1 (IAP active) — origin-IP access to :${APP_PORT} is blocked"
+        else
+            warn "Could not recreate the frontend — origin-IP access to :${APP_PORT} stays OPEN until you run: docker compose up -d frontend"
+        fi
+    else
+        info "Frontend publish pinned to 127.0.0.1 (IAP active) — applies when the stack starts"
+    fi
 fi
 
 # ── Informational DNS check (advisory only — never blocks startup) ───────────
@@ -1764,7 +1777,10 @@ fi
 # deployments legitimately sitting behind Cloudflare/another CDN (see the
 # CY360_PUBLIC_IP comment above) will often show a mismatch here on a
 # perfectly working setup, so this is informational, not a correctness check.
-_resolved_ip=$(getent hosts "$BASE_DOMAIN" 2>/dev/null | awk '{print $1}' | head -1)
+# `|| true`: getent exits 2 for a name that doesn't resolve yet, and under
+# `set -euo pipefail` that aborted the whole install in step 9 (T11 lab,
+# 2026-12-02) — this check is advisory only.
+_resolved_ip=$(getent hosts "$BASE_DOMAIN" 2>/dev/null | awk '{print $1}' | head -1 || true)
 if [[ -z "$_resolved_ip" ]]; then
     warn "${BASE_DOMAIN} does not resolve from this server yet — fine for setup, but login via https://${BASE_DOMAIN} won't work until its DNS A record is live."
 fi
@@ -2567,8 +2583,21 @@ if command -v nginx >/dev/null 2>&1 && [ -d /etc/nginx/conf.d ]; then
         echo "# Managed by CyAssure 360 (cyassure-setup.sh / updater) — rewritten on every update."
         echo "# TLS 1.2 suites: forward secrecy + AEAD only (TLS 1.3 suites are not affected)."
         echo "ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;"
+        # No nginx version in the Server header or error pages (2026-12-03, F28) —
+        # unless nginx.conf already sets server_tokens itself (a second one fails nginx -t).
+        if ! grep -Eq '^[[:space:]]*server_tokens[[:space:]]' /etc/nginx/nginx.conf 2>/dev/null; then
+            echo "server_tokens off;"
+        fi
     } > "$_cy_dir/cyassure-tls.conf"
     _cy_changed=""
+    # Stock Ubuntu nginx.conf sets "server_tokens build;" (version shown): switch an
+    # active server_tokens line that isn't "off" to "off" (F28; backed up, nginx -t
+    # checked below, put back on failure).
+    if grep -Eq '^[[:space:]]*server_tokens[[:space:]]+(on|build)[[:space:]]*;' /etc/nginx/nginx.conf 2>/dev/null; then
+        cp -p /etc/nginx/nginx.conf "$_cy_dir/nginx.conf.prev"
+        sed -i -E 's/^([[:space:]]*)server_tokens[[:space:]]+(on|build)[[:space:]]*;.*$/\1server_tokens off; # CyAssure 360: no version in responses/' /etc/nginx/nginx.conf
+        _cy_changed="$_cy_changed nginx.conf"
+    fi
     for _cy_f in cyassure-realip.conf cyassure-tls.conf; do
         if ! cmp -s "$_cy_dir/$_cy_f" "/etc/nginx/conf.d/$_cy_f"; then
             [ -f "/etc/nginx/conf.d/$_cy_f" ] && cp -p "/etc/nginx/conf.d/$_cy_f" "$_cy_dir/$_cy_f.prev"
@@ -2584,7 +2613,8 @@ if command -v nginx >/dev/null 2>&1 && [ -d /etc/nginx/conf.d ]; then
             echo "[NGINX] nginx -t failed with the new files — putting the previous ones back:"
             nginx -t 2>&1 | tail -3
             for _cy_f in $_cy_changed; do
-                if [ -f "$_cy_dir/$_cy_f.prev" ]; then cp -p "$_cy_dir/$_cy_f.prev" "/etc/nginx/conf.d/$_cy_f"
+                if [ "$_cy_f" = nginx.conf ]; then cp -p "$_cy_dir/nginx.conf.prev" /etc/nginx/nginx.conf
+                elif [ -f "$_cy_dir/$_cy_f.prev" ]; then cp -p "$_cy_dir/$_cy_f.prev" "/etc/nginx/conf.d/$_cy_f"
                 else rm -f "/etc/nginx/conf.d/$_cy_f"; fi
             done
         fi
