@@ -81,7 +81,7 @@ fi
 [ -n "$SET_ID" ] || die "--set is required"
 [[ "$SET_ID" =~ ^cy360-[0-9]{8}T[0-9]{6}Z-[a-z-]+$ ]] || die "not a backup set id: $SET_ID"
 [ -n "$KEY" ] && [ -f "$KEY" ] || die "--key must point to the recovery private key file"
-grep -q 'AGE-SECRET-KEY-1' "$KEY" || die "$KEY does not contain an age private key (AGE-SECRET-KEY-1…)"
+grep -q 'AGE-SECRET-KEY-PQ-1' "$KEY" || die "$KEY does not contain a post-quantum age private key (AGE-SECRET-KEY-PQ-1…)"
 
 WORK=/opt/cyassure/backups/.work
 mkdir -p "$WORK"; chmod 700 "$WORK"; chown 999:999 /opt/cyassure/backups "$WORK" 2>/dev/null || true
