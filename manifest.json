@@ -22,8 +22,9 @@
     "v0.97.1",
     "v0.97.0"
   ],
-  "updated_at": "2026-12-06T23:02:23Z",
+  "updated_at": "2026-12-07T01:28:37Z",
   "dev_versions": [
+    "v0.112.1-dev.8.g60c85fc",
     "v0.111.1-dev.70.g860d11e",
     "v0.111.1-dev.64.gfc9d606",
     "v0.111.1-dev.60.g49806d8",
@@ -32,9 +33,8 @@
     "v0.111.1-dev.30.g9300ce5",
     "v0.111.1-dev.21.g811e9eb",
     "v0.111.1-dev.20.g45bc6ab",
-    "v0.111.1-dev.19.ge8e8477",
-    "v0.111.1-dev.16.gf26d170"
+    "v0.111.1-dev.19.ge8e8477"
   ],
-  "dev": "v0.111.1-dev.70.g860d11e",
-  "dev_commit": "860d11e6be93215cfda9f72d19fd6d6cd6912849"
+  "dev": "v0.112.1-dev.8.g60c85fc",
+  "dev_commit": "60c85fc3e4b708599eefcb12f21da5ef304c90b6"
 }
