@@ -1,4 +1,4 @@
-# CyAssure 360 — deployment bundle (v0.111.1-dev.60.g49806d8)
+# CyAssure 360 — deployment bundle (v0.113.1-dev.8.gc36534b)
 # You need only this file + .env. There is no source code, Dockerfile, or
 # build context anywhere in this bundle.
 #
@@ -82,7 +82,7 @@ services:
 
   backend:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.111.1-dev.60.g49806d8}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.113.1-dev.8.gc36534b}
     # Workers recycled every ~1,000 requests, except the scheduler's
     # (core/gunicorn_conf.py). Tune with BACKEND_GUNICORN_ARGS in .env.
     command: ["gunicorn", "-c", "python:core.gunicorn_conf", "--bind", "0.0.0.0:5252", "app:app"]
@@ -199,7 +199,7 @@ services:
   # back to backend if this service isn't running.
   agent-api:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.111.1-dev.60.g49806d8}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.113.1-dev.8.gc36534b}
     command: ["gunicorn", "-c", "python:core.gunicorn_conf", "--bind", "0.0.0.0:5252", "app:app"]
     restart: unless-stopped
     # A ceiling for the whole service, so one bad release can't starve the
@@ -254,7 +254,7 @@ services:
 
   cysiemstack-engine:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-engine:${CYASSURE_VERSION:-0.111.1-dev.60.g49806d8}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-engine:${CYASSURE_VERSION:-0.113.1-dev.8.gc36534b}
     restart: unless-stopped
     environment:
       # cyassure_app, not corruser — see the backend service's identical
@@ -294,7 +294,7 @@ services:
   # keep grouping safe across processes. ENGINE_INGEST_WORKERS in .env, 0 = off.
   engine-ingest:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-engine:${CYASSURE_VERSION:-0.111.1-dev.60.g49806d8}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-engine:${CYASSURE_VERSION:-0.113.1-dev.8.gc36534b}
     command: ["python", "-m", "engine_ingest"]
     restart: unless-stopped
     deploy:
@@ -343,7 +343,7 @@ services:
   # LOCALAI_CPUS / LOCALAI_THREADS override it.
   localai:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-localai:${CYASSURE_VERSION:-0.111.1-dev.60.g49806d8}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-localai:${CYASSURE_VERSION:-0.113.1-dev.8.gc36534b}
     restart: unless-stopped
     mem_limit: ${LOCALAI_MEM_LIMIT:-2g}
     cpus: ${LOCALAI_CPUS:-0}
@@ -371,7 +371,7 @@ services:
   # the main copy and give way to prompts, as before.
   localai-bg:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-localai:${CYASSURE_VERSION:-0.111.1-dev.60.g49806d8}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-localai:${CYASSURE_VERSION:-0.113.1-dev.8.gc36534b}
     restart: unless-stopped
     mem_limit: ${LOCALAI_BG_MEM_LIMIT:-1536m}
     cpus: ${LOCALAI_BG_CPUS:-0}
@@ -393,17 +393,18 @@ services:
   # Harmful-content intent classifier (Local Models Programme, 2026-12-06):
   # a second opinion on the built-in harmful-content model, in SHADOW — it
   # only counts which blocks it would have lowered to a warning. One copy per
-  # server (~490 MB, ~800 MB while loading). The model is a signed bundle the
+  # server (~490 MB, ~800 MB while loading), plus the Hindi name model for
+  # personal-data masking (~285 MB, 2026-12-07). Models are signed bundles the
   # backend downloads into /opt/cyassure/models (job model_sync); this
   # service only reads it, and serves nothing until one is installed.
   # Internal network only, no host port; message text is never logged.
   content-safety-intent:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.111.1-dev.60.g49806d8}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.113.1-dev.8.gc36534b}
     restart: unless-stopped
     entrypoint: ["python", "-m", "cy360_sdk.dlp.intent_server"]
     user: "999:999"
-    mem_limit: ${CONTENT_SAFETY_INTENT_MEM_LIMIT:-1200m}
+    mem_limit: ${CONTENT_SAFETY_INTENT_MEM_LIMIT:-1500m}
     cpus: ${CONTENT_SAFETY_INTENT_CPUS:-0}
     environment:
       CY360_MODELS_DIR: /opt/cyassure/models
@@ -426,7 +427,7 @@ services:
 
   frontend:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-frontend:${CYASSURE_VERSION:-0.111.1-dev.60.g49806d8}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-frontend:${CYASSURE_VERSION:-0.113.1-dev.8.gc36534b}
     restart: unless-stopped
     ports:
       # SECURITY (VAPT H-1): cyassure-setup.sh writes APP_BIND_ADDR=127.0.0.1
@@ -536,7 +537,7 @@ services:
   # the normal import system regardless of the exact site-packages path.
   ingest-worker:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.111.1-dev.60.g49806d8}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.113.1-dev.8.gc36534b}
     command: ["python", "-m", "cysiemstack.ingest_worker"]
     restart: unless-stopped
     environment:
@@ -575,7 +576,7 @@ services:
   # if you don't use the gateway. Missing from this bundle until 2026-11-13.
   gateway-mitm-relay:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.111.1-dev.60.g49806d8}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.113.1-dev.8.gc36534b}
     profiles: ["aigateway"]
     command: ["python", "-m", "cy_gateway_proxy.run_mitm_relay"]
     restart: unless-stopped
@@ -599,7 +600,7 @@ services:
 
   gateway-sni-relay:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.111.1-dev.60.g49806d8}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.113.1-dev.8.gc36534b}
     profiles: ["aigateway"]
     command: ["python", "-m", "cy_gateway_proxy.run_sni_relay"]
     restart: unless-stopped
@@ -631,7 +632,7 @@ services:
   # "maildlp" to COMPOSE_PROFILES. Missing from this bundle until 2026-11-13.
   mail-dlp-relay:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.111.1-dev.60.g49806d8}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.113.1-dev.8.gc36534b}
     profiles: ["maildlp"]
     command: ["python", "-m", "dlp_mail.run_relay"]
     restart: unless-stopped
@@ -670,7 +671,7 @@ services:
   # UI screens generate as a fallback either way.
   updater:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-updater:${CYASSURE_VERSION:-0.111.1-dev.60.g49806d8}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-updater:${CYASSURE_VERSION:-0.113.1-dev.8.gc36534b}
     profiles: ["selfupdate"]
     restart: unless-stopped
     privileged: true
