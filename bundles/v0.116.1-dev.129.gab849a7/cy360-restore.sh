@@ -134,6 +134,10 @@ fi
 for _ in $(seq 1 90); do
   if docker compose exec -T backend curl -sf http://localhost:5252/health >/dev/null 2>&1; then
     say "restore complete and the backend is healthy."
+    # Installed modules (CySOAR) come back through the updater, as the app
+    # user so the files it creates stay readable by the next backup.
+    docker compose exec -T -u 999 backend python3 -m blueprints.platform.resume_modules \
+      || say "a module did not start: click Update on it in Marketplace → SOAR."
     say "Sign in, check users, tenants, incidents and integrations, then record the result."
     exit 0
   fi
