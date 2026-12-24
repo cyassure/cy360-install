@@ -1,6 +1,6 @@
 #!/bin/bash
 # ═══════════════════════════════════════════════════════════════════════════════
-# CyAssure 360 -- Setup & Update Wizard v0.116.0 -- 2026-12-15 17:51 UTC
+# CyAssure 360 -- Setup & Update Wizard v0.117.0 -- 2026-12-24 15:52 UTC
 #
 # ONE script now does the whole job — this used to be a two-script install
 # (scripts/install.sh for the Docker app bring-up, this file for everything
@@ -372,7 +372,7 @@ ask_yn() {
 
 # Published version of this script — updated automatically by git-push.sh on each release.
 # Used by --update mode to skip re-installation when the server is already on the latest version.
-_SCRIPT_VERSION="v0.116.0"
+_SCRIPT_VERSION="v0.117.0"
 
 # Mask GIT auth tokens in URLs before printing to output
 _mask_url() { echo "$1" | sed 's|pkg\.github\.com/.*/|pkg.github.com/[TOKEN]/|g'; }
@@ -2058,6 +2058,10 @@ else
 #     not curl. It cannot attach a session cookie either (Omaha-protocol
 #     GET, a platform constraint), so without this bypass the self-hosted
 #     browser extension would silently fail to install/update fleet-wide.
+#   - /api/ai-security/browser-ext/{enroll,policy,telemetry,scan,
+#     access-request,evidence/<id>/response}: the installed extension's own
+#     calls, authenticated by its enrollment key (2026-12-21). The portal's
+#     keys / devices / package/status routes stay behind oauth2-proxy.
 #   - / (everything not more specifically matched above, i.e. the SPA shell
 #     + static assets): always straight to the app too, for the same reason
 #     as /auth/ — the login page itself lives here. A separate, more
@@ -2202,6 +2206,16 @@ server {
         proxy_set_header   X-Forwarded-For   \$proxy_add_x_forwarded_for;
         proxy_set_header   X-Forwarded-Proto https;
     }
+    # CYEDR-AGENT-BYPASS-3 (2026-12-22) — the agent's browser profile report
+    # and its threat-intel YARA rules (enrollment token checked app-side).
+    location ~ ^/api/edr/(browser-profiles|installer/intel-yara)$ {
+        proxy_pass         http://127.0.0.1:${APP_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header   Host              \$host;
+        proxy_set_header   X-Real-IP         \$remote_addr;
+        proxy_set_header   X-Forwarded-For   \$proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto https;
+    }
     # Same class of bug, same fix: Chrome's own background extension updater
     # fetches these two directly (Omaha-protocol GET) and cannot attach a
     # session cookie or bearer token — a hard platform constraint, not a
@@ -2214,6 +2228,18 @@ server {
         proxy_pass         http://127.0.0.1:${APP_PORT};
         proxy_http_version 1.1;
         proxy_set_header   Host              \$host;
+        proxy_set_header   X-Real-IP         \$remote_addr;
+        proxy_set_header   X-Forwarded-For   \$proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto https;
+    }
+    # BROWSER-EXT-BYPASS -- the installed browser extension's own calls
+    # (enrollment key checked app-side, never a browser session). Behind the
+    # gate they got the sign-in page, so no browser could enroll.
+    location ~ ^/api/ai-security/browser-ext/(enroll|policy|telemetry|scan|access-request|evidence/[0-9a-f-]+/response)$ {
+        proxy_pass         http://127.0.0.1:${APP_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header   Host              \$host;
+        proxy_set_header   Authorization     \$http_authorization;
         proxy_set_header   X-Real-IP         \$remote_addr;
         proxy_set_header   X-Forwarded-For   \$proxy_add_x_forwarded_for;
         proxy_set_header   X-Forwarded-Proto https;
@@ -2807,6 +2833,45 @@ CYEDR_BYPASS2_NGINX_PY
             success "nginx: second CyEDR agent bypass already configured"
         fi
 
+        # ── Inject the third CyEDR agent bypass if missing (idempotent, 2026-12-22) ──
+        # Own marker, like the second block. Mirrored in updater/server.py.
+        if ! grep -q "CYEDR-AGENT-BYPASS-3" "$_iap_vhost_real" 2>/dev/null; then
+            python3 - "$_iap_vhost_real" << CYEDR_BYPASS3_NGINX_PY
+import sys
+path = sys.argv[1]
+with open(path) as f:
+    text = f.read()
+
+block = (
+    "    # CYEDR-AGENT-BYPASS-3 — browser profile report, threat-intel YARA rules\n"
+    "    # (enrollment token checked app-side, never a browser session).\n"
+    "    location ~ ^/api/edr/(browser-profiles|installer/intel-yara)\$ {\n"
+    "        proxy_pass         http://127.0.0.1:${APP_PORT};\n"
+    "        proxy_http_version 1.1;\n"
+    "        proxy_set_header   Host              \$host;\n"
+    "        proxy_set_header   X-Real-IP         \$remote_addr;\n"
+    "        proxy_set_header   X-Forwarded-For   \$proxy_add_x_forwarded_for;\n"
+    "        proxy_set_header   X-Forwarded-Proto https;\n"
+    "    }\n"
+)
+
+anchor = "    location /api/ {"
+if anchor in text:
+    idx = text.find(anchor)
+    text = text[:idx] + block + text[idx:]
+    with open(path, "w") as f:
+        f.write(text)
+    print("nginx: CYEDR-AGENT-BYPASS-3 location block injected")
+else:
+    print("nginx: 'location /api/ {' anchor not found — CYEDR-AGENT-BYPASS-3 block NOT injected, check this vhost manually")
+CYEDR_BYPASS3_NGINX_PY
+            nginx -t 2>/dev/null && systemctl reload nginx 2>/dev/null && \
+                success "nginx: third CyEDR agent bypass added and reloaded" || \
+                warn "nginx reload failed after third CyEDR agent bypass injection — check: nginx -t"
+        else
+            success "nginx: third CyEDR agent bypass already configured"
+        fi
+
         # ── Inject the DSPM scanner bypass if missing (idempotent, 2026-10-29) ──
         # Vhosts provisioned before this never let the in-environment scanner
         # through oauth2-proxy. Same marker + anchor pattern as above, mirrored
@@ -2887,6 +2952,47 @@ POLICY_ACK_BYPASS_NGINX_PY
                 warn "nginx reload failed after policy acknowledgement bypass injection — check: nginx -t"
         else
             success "nginx: policy acknowledgement bypass already configured"
+        fi
+        # ── Inject the browser extension bypass if missing (2026-12-21) ──
+        # Same marker + anchor pattern, mirrored in updater/server.py's
+        # _wire_iap_gateway_vhost().
+        if ! grep -q "BROWSER-EXT-BYPASS" "$_iap_vhost_real" 2>/dev/null; then
+            python3 - "$_iap_vhost_real" << BROWSER_EXT_BYPASS_NGINX_PY
+import sys
+path = sys.argv[1]
+with open(path) as f:
+    text = f.read()
+
+block = (
+    "    # BROWSER-EXT-BYPASS -- the installed browser extension's own calls\n"
+    "    # (enrollment key checked app-side, never a browser session). Behind the\n"
+    "    # gate they got the sign-in page, so no browser could enroll.\n"
+    "    location ~ ^/api/ai-security/browser-ext/(enroll|policy|telemetry|scan|access-request|evidence/[0-9a-f-]+/response)\$ {\n"
+    "        proxy_pass         http://127.0.0.1:${APP_PORT};\n"
+    "        proxy_http_version 1.1;\n"
+    "        proxy_set_header   Host              \$host;\n"
+    "        proxy_set_header   Authorization     \$http_authorization;\n"
+    "        proxy_set_header   X-Real-IP         \$remote_addr;\n"
+    "        proxy_set_header   X-Forwarded-For   \$proxy_add_x_forwarded_for;\n"
+    "        proxy_set_header   X-Forwarded-Proto https;\n"
+    "    }\n"
+)
+
+anchor = "    location /api/ {"
+if anchor in text:
+    idx = text.find(anchor)
+    text = text[:idx] + block + text[idx:]
+    with open(path, "w") as f:
+        f.write(text)
+    print("nginx: BROWSER-EXT-BYPASS location block injected")
+else:
+    print("nginx: 'location /api/ {' anchor not found -- BROWSER-EXT-BYPASS block NOT injected, check this vhost manually")
+BROWSER_EXT_BYPASS_NGINX_PY
+            nginx -t 2>/dev/null && systemctl reload nginx 2>/dev/null && \
+                success "nginx: browser extension bypass added and reloaded" || \
+                warn "nginx reload failed after browser extension bypass injection — check: nginx -t"
+        else
+            success "nginx: browser extension bypass already configured"
         fi
         # Integration REST API + MCP client address (2026-11-21). Same marker
         # + anchor pattern, mirrored in updater/server.py's
