@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "version": "v0.118.0",
+  "date": "2027-01-01",
+  "security": false,
+  "highlights": [
+    {
+      "title": "Scheduled endpoint scans work reliably",
+      "text": "Planned scans on Windows and macOS run again. On Windows, a missed scan is caught up, and a full scan checks the whole disk and says so if it couldn't finish."
+    },
+    {
+      "title": "Better malware detection, fewer false alarms",
+      "text": "CyEDR on Windows recognises Metasploit attack code inside programs and reports programs that falsely claim a known vendor. Genuine signed files and normal Windows starts no longer raise alerts."
+    },
+    {
+      "title": "Response actions you can rely on",
+      "text": "Containment for AWS, Azure, Google Cloud, Microsoft 365 and SaaS runs from the Action Queue again, only on the system that owns the target, and most actions check that the change really happened."
+    },
+    {
+      "title": "Easier Microsoft setup",
+      "text": "Connect Microsoft can set up Azure containment and limit Email DLP to the mailboxes you choose. With Entra ID P2, stolen-token warnings from Microsoft reach Cy360 and can sign the account out."
+    },
+    {
+      "title": "Clearer threat hunting",
+      "text": "Reports show what every search returned and which findings nobody has looked into. Two background hunts now open incidents by default: sign-ins to several new systems, and Office, browser or server programs that start a command shell."
+    },
+    {
+      "title": "Updates and upgrades are separate",
+      "text": "Run Update installs the newest patch of the release you run. Run Upgrade moves you to a new release. Notifications say which of the two is available."
+    }
+  ],
+  "before": [
+    "Take a backup in Settings → Platform Settings → Backup & Recovery.",
+    "Choose a quiet moment: the portal is briefly unavailable while services restart."
+  ],
+  "steps": [
+    "Sign in as a global administrator.",
+    "Open Settings → Platform Settings → Updates & Upgrades.",
+    "Select Run Upgrade and confirm.",
+    "Wait until the log shows Finished with exit code 0, then reload the page."
+  ],
+  "checks": [
+    {
+      "title": "Version",
+      "text": "Updates & Upgrades shows v0.118.0."
+    },
+    {
+      "title": "Sign-in",
+      "text": "Users can sign in, including with SSO."
+    },
+    {
+      "title": "Licence",
+      "text": "Your edition and products are correct."
+    },
+    {
+      "title": "Endpoint agents",
+      "text": "Agents are back online in Endpoint Agents."
+    },
+    {
+      "title": "Integrations",
+      "text": "Marketplace integrations show no errors."
+    },
+    {
+      "title": "New events",
+      "text": "CyDataLake shows events from the last few minutes."
+    },
+    {
+      "title": "Hetzner Actions Log",
+      "text": "If you use it, open Marketplace and select Update on this connector. It then collects events again."
+    },
+    {
+      "title": "Scheduled scans",
+      "text": "If you plan endpoint scans, check after the next one that it appears in the endpoint's response history."
+    },
+    {
+      "title": "Threat hunts",
+      "text": "If you don't want the two new hunts to open incidents, change their mode in Detection Rules, on the Threat Hunts tab."
+    }
+  ],
+  "notes_pdf": {
+    "file": "CyAssure-360-v0.118.0-release-notes.pdf",
+    "sha256": "855f4071c93b76db3b59871a37afacef706c0862dfa0db8c750a93af1e84abe1"
+  }
+}
