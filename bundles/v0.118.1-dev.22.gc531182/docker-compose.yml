@@ -1,4 +1,4 @@
-# CyAssure 360 — deployment bundle (v0.117.1-dev.202.g364e595)
+# CyAssure 360 — deployment bundle (v0.118.1-dev.22.gc531182)
 # You need only this file + .env. There is no source code, Dockerfile, or
 # build context anywhere in this bundle.
 #
@@ -86,7 +86,7 @@ services:
 
   backend:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.117.1-dev.202.g364e595}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.118.1-dev.22.gc531182}
     # Workers recycled every ~1,000 requests, except the scheduler's
     # (core/gunicorn_conf.py). Tune with BACKEND_GUNICORN_ARGS in .env.
     command: ["gunicorn", "-c", "python:core.gunicorn_conf", "--bind", "0.0.0.0:5252", "app:app"]
@@ -207,7 +207,7 @@ services:
     # processor for seconds, and CyEDR agents then waited up to 12 s for an
     # answer (scale run 2026-12-29). Only a priority, never a limit.
     cpu_shares: 8192
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.117.1-dev.202.g364e595}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.118.1-dev.22.gc531182}
     command: ["gunicorn", "-c", "python:core.gunicorn_conf", "--bind", "0.0.0.0:5252", "app:app"]
     restart: unless-stopped
     # A ceiling for the whole service, so one bad release can't starve the
@@ -265,7 +265,7 @@ services:
     # Half the normal priority: alerts may wait some seconds, agents may not.
     # Only counts when every processor is busy (scale run 2026-12-29).
     cpu_shares: 512
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-engine:${CYASSURE_VERSION:-0.117.1-dev.202.g364e595}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-engine:${CYASSURE_VERSION:-0.118.1-dev.22.gc531182}
     restart: unless-stopped
     environment:
       # cyassure_app, not corruser — see the backend service's identical
@@ -308,7 +308,7 @@ services:
     # Half the normal priority: alerts may wait some seconds, agents may not.
     # Only counts when every processor is busy (scale run 2026-12-29).
     cpu_shares: 512
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-engine:${CYASSURE_VERSION:-0.117.1-dev.202.g364e595}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-engine:${CYASSURE_VERSION:-0.118.1-dev.22.gc531182}
     command: ["python", "-m", "engine_ingest"]
     restart: unless-stopped
     deploy:
@@ -359,7 +359,7 @@ services:
     logging: *default-logging
     # Last in line when every processor is busy; its callers have a time limit.
     cpu_shares: 128
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-localai:${CYASSURE_VERSION:-0.117.1-dev.202.g364e595}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-localai:${CYASSURE_VERSION:-0.118.1-dev.22.gc531182}
     restart: unless-stopped
     mem_limit: ${LOCALAI_MEM_LIMIT:-2g}
     cpus: ${LOCALAI_CPUS:-0}
@@ -389,7 +389,7 @@ services:
     logging: *default-logging
     # Last in line when every processor is busy; its callers have a time limit.
     cpu_shares: 128
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-localai:${CYASSURE_VERSION:-0.117.1-dev.202.g364e595}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-localai:${CYASSURE_VERSION:-0.118.1-dev.22.gc531182}
     restart: unless-stopped
     mem_limit: ${LOCALAI_BG_MEM_LIMIT:-1536m}
     cpus: ${LOCALAI_BG_CPUS:-0}
@@ -418,7 +418,7 @@ services:
   # Internal network only, no host port; message text is never logged.
   content-safety-intent:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.117.1-dev.202.g364e595}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.118.1-dev.22.gc531182}
     restart: unless-stopped
     entrypoint: ["python", "-m", "cy360_sdk.dlp.intent_server"]
     user: "999:999"
@@ -445,7 +445,7 @@ services:
 
   frontend:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-frontend:${CYASSURE_VERSION:-0.117.1-dev.202.g364e595}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-frontend:${CYASSURE_VERSION:-0.118.1-dev.22.gc531182}
     restart: unless-stopped
     ports:
       # SECURITY (VAPT H-1): cyassure-setup.sh writes APP_BIND_ADDR=127.0.0.1
@@ -555,7 +555,7 @@ services:
   # the normal import system regardless of the exact site-packages path.
   ingest-worker:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.117.1-dev.202.g364e595}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.118.1-dev.22.gc531182}
     command: ["python", "-m", "cysiemstack.ingest_worker"]
     restart: unless-stopped
     environment:
@@ -605,7 +605,7 @@ services:
   # if you don't use the gateway. Missing from this bundle until 2026-11-13.
   gateway-mitm-relay:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.117.1-dev.202.g364e595}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.118.1-dev.22.gc531182}
     profiles: ["aigateway"]
     command: ["python", "-m", "cy_gateway_proxy.run_mitm_relay"]
     restart: unless-stopped
@@ -629,7 +629,7 @@ services:
 
   gateway-sni-relay:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.117.1-dev.202.g364e595}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.118.1-dev.22.gc531182}
     profiles: ["aigateway"]
     command: ["python", "-m", "cy_gateway_proxy.run_sni_relay"]
     restart: unless-stopped
@@ -661,7 +661,7 @@ services:
   # "maildlp" to COMPOSE_PROFILES. Missing from this bundle until 2026-11-13.
   mail-dlp-relay:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.117.1-dev.202.g364e595}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-backend:${CYASSURE_VERSION:-0.118.1-dev.22.gc531182}
     profiles: ["maildlp"]
     command: ["python", "-m", "dlp_mail.run_relay"]
     restart: unless-stopped
@@ -700,7 +700,7 @@ services:
   # UI screens generate as a fallback either way.
   updater:
     logging: *default-logging
-    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-updater:${CYASSURE_VERSION:-0.117.1-dev.202.g364e595}
+    image: ${CYASSURE_IMAGE_REGISTRY:-registry.cyassure.eu}/cyassure/cy360-updater:${CYASSURE_VERSION:-0.118.1-dev.22.gc531182}
     profiles: ["selfupdate"]
     restart: unless-stopped
     privileged: true
@@ -733,8 +733,11 @@ configs:
           <part_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></part_log>
           <trace_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></trace_log>
           <text_log><level>warning</level><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></text_log>
-          <metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></metric_log>
-          <asynchronous_metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></asynchronous_metric_log>
+          <!-- Off: a row of every server metric each second, which nothing reads.
+               Writing and merging them was most of ClickHouse's own CPU time. -->
+          <metric_log remove="1"/>
+          <asynchronous_metric_log remove="1"/>
+          <query_views_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_views_log>
           <processors_profile_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></processors_profile_log>
           <asynchronous_insert_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></asynchronous_insert_log>
           <query_metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_metric_log>
